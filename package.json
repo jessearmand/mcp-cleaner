@@ -1,0 +1,22 @@
+{
+    "name": "mcp-cleaner",
+    "version": "1.0.0",
+    "description": "CLI tool to clean MCP server configurations from JSON files",
+    "module": "src/index.ts",
+    "type": "module",
+    "bin": {
+        "mcp-cleaner": "./src/index.ts"
+    },
+    "scripts": {
+        "start": "bun run src/index.ts",
+        "test": "bun test",
+        "lint": "bunx --bun @biomejs/biome check .",
+        "format": "bunx --bun @biomejs/biome format --write ."
+    },
+    "devDependencies": {
+        "@types/bun": "latest"
+    },
+    "peerDependencies": {
+        "typescript": "^5"
+    }
+}
