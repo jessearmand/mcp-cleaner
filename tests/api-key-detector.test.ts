@@ -20,6 +20,12 @@ describe("maskValue", () => {
         );
     });
 
+    test("preserves auth scheme prefix", () => {
+        expect(
+            maskValue("Bearer sk-1234567890123456789012345678901234567890"),
+        ).toBe("Bearer sk-1****7890");
+    });
+
     test("masks short values completely", () => {
         expect(maskValue("short")).toBe("****");
     });
@@ -103,6 +109,86 @@ describe("detectApiKeys", () => {
 
         expect(keys.length).toBe(1);
         expect(keys[0]?.keyName).toBe("ANTHROPIC_API_KEY");
+        expect(keys[0]?.service).toBe("Anthropic");
+    });
+
+    test("detects API keys in OpenCode environment", async () => {
+        const filePath = join(TEST_DIR, "opencode-env.json");
+        await writeFile(
+            filePath,
+            JSON.stringify({
+                mcp: {
+                    "test-server": {
+                        type: "local",
+                        environment: {
+                            OPENAI_API_KEY:
+                                "sk-1234567890123456789012345678901234567890",
+                        },
+                    },
+                },
+            }),
+        );
+
+        const keys = await detectApiKeys(filePath, "test-server");
+
+        expect(keys.length).toBe(1);
+        expect(keys[0]?.keyName).toBe("OPENAI_API_KEY");
+        expect(keys[0]?.service).toBe("OpenAI");
+    });
+
+    test("detects API keys in OpenCode headers", async () => {
+        const filePath = join(TEST_DIR, "opencode-headers.json");
+        await writeFile(
+            filePath,
+            JSON.stringify({
+                mcp: {
+                    "test-server": {
+                        type: "remote",
+                        headers: {
+                            Authorization:
+                                "Bearer sk-1234567890123456789012345678901234567890",
+                            "X-API-Key": "fc-12345678901234567890123456789012",
+                        },
+                    },
+                },
+            }),
+        );
+
+        const keys = await detectApiKeys(filePath, "test-server");
+
+        expect(keys.length).toBe(2);
+        const keyNames = keys.map((k) => k.keyName);
+        expect(keyNames).toContain("Authorization");
+        expect(keyNames).toContain("X-API-Key");
+
+        const authorizationKey = keys.find(
+            (k) => k.keyName === "Authorization",
+        );
+        expect(authorizationKey?.service).toBe("OpenAI");
+    });
+
+    test("detects API keys in OpenCode oauth config", async () => {
+        const filePath = join(TEST_DIR, "opencode-oauth.json");
+        await writeFile(
+            filePath,
+            JSON.stringify({
+                mcp: {
+                    "test-server": {
+                        type: "remote",
+                        oauth: {
+                            clientId: "client-123",
+                            clientSecret:
+                                "sk-ant-123456789012345678901234567890123456",
+                        },
+                    },
+                },
+            }),
+        );
+
+        const keys = await detectApiKeys(filePath, "test-server");
+
+        expect(keys.length).toBe(1);
+        expect(keys[0]?.keyName).toBe("clientSecret");
         expect(keys[0]?.service).toBe("Anthropic");
     });
 

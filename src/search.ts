@@ -13,6 +13,28 @@ interface RgMatch {
     };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null;
+}
+
+function hasServerEntry(config: unknown, serverName: string): boolean {
+    if (!isRecord(config)) {
+        return false;
+    }
+
+    const mcpServers = config.mcpServers;
+    if (isRecord(mcpServers) && Object.hasOwn(mcpServers, serverName)) {
+        return true;
+    }
+
+    const mcp = config.mcp;
+    if (isRecord(mcp) && Object.hasOwn(mcp, serverName)) {
+        return true;
+    }
+
+    return false;
+}
+
 /**
  * Check if ripgrep is available
  */
@@ -75,15 +97,18 @@ export async function verifyServerInConfig(
         try {
             const file = Bun.file(filePath);
             const config = await file.json();
-            return config?.mcpServers?.[serverName] !== undefined;
+            return hasServerEntry(config, serverName);
         } catch {
             return false;
         }
     }
 
     // Use jq to check if server exists (quiet() suppresses stdout)
-    const result = await $`jq -e '.mcpServers["${serverName}"]' ${filePath}`
-        .quiet()
-        .nothrow();
+    const jqFilter =
+        "((.mcpServers // {}) | has($name)) or ((.mcp // {}) | has($name))";
+    const result =
+        await $`jq -e --arg name ${serverName} ${jqFilter} ${filePath}`
+            .quiet()
+            .nothrow();
     return result.exitCode === 0;
 }

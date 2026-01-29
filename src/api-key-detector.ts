@@ -26,34 +26,51 @@ const GENERIC_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
 /**
  * Environment variable names that typically contain secrets
  */
-const SECRET_KEY_PATTERNS = /api|key|secret|token|password|credential/i;
+const SECRET_KEY_PATTERNS =
+    /api|key|secret|token|password|credential|authorization/i;
+
+const AUTH_VALUE_PREFIX = /^(Bearer|Basic|Token)\s+(.+)$/i;
+
+function splitAuthValue(value: string): {
+    prefix: string | null;
+    token: string;
+} {
+    const match = value.trim().match(AUTH_VALUE_PREFIX);
+    if (match) {
+        return { prefix: match[1] ?? null, token: match[2] ?? "" };
+    }
+    return { prefix: null, token: value.trim() };
+}
 
 /**
  * Mask a secret value for display
  */
 export function maskValue(value: string): string {
-    if (value.length <= 8) {
-        return "****";
+    const { prefix, token } = splitAuthValue(value);
+    if (token.length <= 8) {
+        return prefix ? `${prefix} ****` : "****";
     }
-    const prefix = value.slice(0, 4);
-    const suffix = value.slice(-4);
-    return `${prefix}****${suffix}`;
+    const start = token.slice(0, 4);
+    const end = token.slice(-4);
+    const masked = `${start}****${end}`;
+    return prefix ? `${prefix} ${masked}` : masked;
 }
 
 /**
  * Identify the service based on key pattern
  */
 function identifyService(value: string): string {
+    const { token } = splitAuthValue(value);
     // Check service-specific patterns first
     for (const { name, pattern } of SERVICE_PATTERNS) {
-        if (pattern.test(value)) {
+        if (pattern.test(token)) {
             return name;
         }
     }
 
     // Check generic patterns
     for (const { name, pattern } of GENERIC_PATTERNS) {
-        if (pattern.test(value)) {
+        if (pattern.test(token)) {
             return name;
         }
     }
@@ -71,8 +88,18 @@ export async function detectApiKeysWithJq(
     const matches: ApiKeyMatch[] = [];
 
     // Extract env vars as key=value pairs using jq
+    const jqFilter = `
+        def obj: if type == "object" then . else {} end;
+        (.mcpServers[$name].env? // {} | obj) as $env
+        | (.mcp[$name].environment? // {} | obj) as $environment
+        | (.mcp[$name].headers? // {} | obj) as $headers
+        | (.mcp[$name].oauth? // {} | obj) as $oauth
+        | ($env + $environment + $headers + $oauth)
+        | to_entries[]
+        | "\\(.key)=\\(.value)"
+    `;
     const result =
-        await $`jq -r '.mcpServers["${serverName}"].env // {} | to_entries[] | "\(.key)=\(.value)"' ${filePath}`
+        await $`jq -r --arg name ${serverName} ${jqFilter} ${filePath}`
             .nothrow()
             .text();
 
@@ -115,22 +142,29 @@ export async function detectApiKeysFallback(
     try {
         const file = Bun.file(filePath);
         const config = await file.json();
-        const env = config?.mcpServers?.[serverName]?.env;
+        const sources = [
+            config?.mcpServers?.[serverName]?.env,
+            config?.mcp?.[serverName]?.environment,
+            config?.mcp?.[serverName]?.headers,
+            config?.mcp?.[serverName]?.oauth,
+        ];
 
-        if (!env || typeof env !== "object") {
-            return matches;
-        }
+        for (const source of sources) {
+            if (!source || typeof source !== "object") {
+                continue;
+            }
 
-        for (const [key, value] of Object.entries(env)) {
-            if (typeof value !== "string") continue;
+            for (const [key, value] of Object.entries(source)) {
+                if (typeof value !== "string") continue;
 
-            if (SECRET_KEY_PATTERNS.test(key)) {
-                const service = identifyService(value);
-                matches.push({
-                    keyName: key,
-                    maskedValue: maskValue(value),
-                    service,
-                });
+                if (SECRET_KEY_PATTERNS.test(key)) {
+                    const service = identifyService(value);
+                    matches.push({
+                        keyName: key,
+                        maskedValue: maskValue(value),
+                        service,
+                    });
+                }
             }
         }
     } catch {

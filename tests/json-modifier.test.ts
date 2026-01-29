@@ -60,6 +60,47 @@ describe("processConfigFile", () => {
         expect(config.mcpServers["other-server"]).toBeDefined();
     });
 
+    test("removes server from OpenCode mcp config", async () => {
+        const filePath = join(TEST_DIR, "opencode-remove-test.json");
+        await writeFile(
+            filePath,
+            JSON.stringify(
+                {
+                    mcp: {
+                        "mcp-server-firecrawl": {
+                            type: "remote",
+                            url: "https://example.com/mcp",
+                            headers: {
+                                Authorization:
+                                    "Bearer sk-1234567890123456789012345678901234567890",
+                            },
+                        },
+                        "other-server": {
+                            type: "local",
+                            command: ["bun", "x", "my-mcp-command"],
+                        },
+                    },
+                },
+                null,
+                2,
+            ),
+        );
+
+        const result = await processConfigFile(
+            filePath,
+            "mcp-server-firecrawl",
+            defaultOptions,
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.serverRemoved).toBe(true);
+
+        const file = Bun.file(filePath);
+        const config = await file.json();
+        expect(config.mcp["mcp-server-firecrawl"]).toBeUndefined();
+        expect(config.mcp["other-server"]).toBeDefined();
+    });
+
     test("dry run does not modify file", async () => {
         const filePath = join(TEST_DIR, "dry-run-test.json");
         const originalContent = JSON.stringify(
@@ -208,6 +249,32 @@ describe("getConfigDiff", () => {
         expect(diff).not.toBeNull();
         expect(diff).toContain("npx");
         expect(diff).toContain("firecrawl-mcp");
+    });
+
+    test("returns OpenCode mcp config as JSON", async () => {
+        const filePath = join(TEST_DIR, "diff-opencode-test.json");
+        await writeFile(
+            filePath,
+            JSON.stringify(
+                {
+                    mcp: {
+                        "mcp-server-firecrawl": {
+                            type: "remote",
+                            url: "https://example.com/mcp",
+                            enabled: true,
+                        },
+                    },
+                },
+                null,
+                2,
+            ),
+        );
+
+        const diff = await getConfigDiff(filePath, "mcp-server-firecrawl");
+
+        expect(diff).not.toBeNull();
+        expect(diff).toContain("remote");
+        expect(diff).toContain("https://example.com/mcp");
     });
 
     test("returns null for nonexistent server", async () => {

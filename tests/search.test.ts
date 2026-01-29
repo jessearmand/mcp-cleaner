@@ -61,6 +61,23 @@ beforeAll(async () => {
     );
 
     await writeFile(
+        join(TEST_DIR, "opencode-config.json"),
+        JSON.stringify(
+            {
+                mcp: {
+                    "mcp-server-firecrawl": {
+                        type: "remote",
+                        url: "https://example.com/mcp",
+                        enabled: true,
+                    },
+                },
+            },
+            null,
+            2,
+        ),
+    );
+
+    await writeFile(
         join(TEST_DIR, "not-json.txt"),
         "This file contains mcp-server-firecrawl but is not JSON",
     );
@@ -79,6 +96,9 @@ describe("searchForServer", () => {
         const paths = results.map((r) => r.filePath);
         expect(paths.some((p) => p.endsWith("valid-config.json"))).toBe(true);
         expect(paths.some((p) => p.endsWith("multiple-servers.json"))).toBe(
+            true,
+        );
+        expect(paths.some((p) => p.endsWith("opencode-config.json"))).toBe(
             true,
         );
     });
@@ -100,6 +120,14 @@ describe("verifyServerInConfig", () => {
     test("returns true for valid mcpServers config", async () => {
         const isValid = await verifyServerInConfig(
             join(TEST_DIR, "valid-config.json"),
+            "mcp-server-firecrawl",
+        );
+        expect(isValid).toBe(true);
+    });
+
+    test("returns true for OpenCode mcp config", async () => {
+        const isValid = await verifyServerInConfig(
+            join(TEST_DIR, "opencode-config.json"),
             "mcp-server-firecrawl",
         );
         expect(isValid).toBe(true);
